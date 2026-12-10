@@ -285,6 +285,43 @@ def test_file_download_streams_attachment_and_supports_ranges(
     assert partial_response.headers["content-range"] == "bytes 2-5/10"
 
 
+def test_audio_preview_streams_content_and_supports_ranges(
+    monkeypatch: pytest.MonkeyPatch,
+    authenticated_client: TestClient,
+):
+    file_content = b"ID3audio-data"
+    file_record = {
+        "id": 43,
+        "file_name": "musica.mp3",
+        "file_size": len(file_content),
+        "file_hash": "audio-file-hash",
+        "status": "ready",
+        "total_chunks": 1,
+        "created_at": "2026-10-24",
+    }
+    monkeypatch.setattr(main, "require_file", lambda file_id, owner_id: file_record)
+    monkeypatch.setattr(
+        main,
+        "iterar_intervalo",
+        lambda file_id, start, end: iter((file_content[start : end + 1],)),
+    )
+
+    preview_response = authenticated_client.get("/read/file/v2/43")
+    stream_response = authenticated_client.get(
+        "/read/file/v2/43/content",
+        headers={"Range": "bytes=3-7"},
+    )
+
+    assert preview_response.status_code == 200
+    assert '<audio controls preload="metadata">' in preview_response.text
+    assert 'type="audio/mpeg"' in preview_response.text
+    assert stream_response.status_code == 206
+    assert stream_response.content == b"audio"
+    assert stream_response.headers["content-type"] == "audio/mpeg"
+    assert stream_response.headers["content-range"] == f"bytes 3-7/{len(file_content)}"
+    assert stream_response.headers["accept-ranges"] == "bytes"
+
+
 def test_upload_sidebar_uses_latest_chunk_progress(
     authenticated_client: TestClient,
 ):
