@@ -2,8 +2,14 @@
 import jwt
 import datetime
 import secrets
+from collections.abc import Callable
 from functools import wraps
+from typing import Any, ParamSpec, TypeVar
 from fastapi import HTTPException, status
+
+P = ParamSpec("P")
+R = TypeVar("R")
+TokenPayload = dict[str, Any]
 
 # ============================================================
 # CHAVE SECRETA
@@ -21,10 +27,37 @@ ALGORITHM = "HS256"
 # WRAPPER COMPLETO
 # ============================================================
 
-def gerenciar_token(func):
+def gerenciar_token(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Decora uma função para validar ou criar um token de acesso.
+
+    Args:
+        func: Função que será chamada com usuário, token e payload validados.
+
+    Returns:
+        Função que reutiliza tokens válidos ou cria um token novo antes de
+        chamar a função original.
+    """
 
     @wraps(func)
-    def wrapper(user_id, username, token=None, *args, **kwargs):
+    def wrapper(
+        user_id: int | str,
+        username: str,
+        token: str | None = None,
+        *args: Any,
+        **kwargs: Any,
+    ) -> Any:
+        """Valida o token fornecido ou cria um novo antes da chamada.
+
+        Args:
+            user_id: Identificador do usuário incluído no token.
+            username: Nome do usuário incluído no token.
+            token: Token existente a validar, se fornecido.
+            *args: Argumentos posicionais adicionais da função decorada.
+            **kwargs: Argumentos nomeados adicionais da função decorada.
+
+        Returns:
+            Resultado produzido pela função decorada.
+        """
 
         # ----------------------------------------------------
         # 1. VERIFICA SE EXISTE TOKEN
@@ -136,11 +169,22 @@ def gerenciar_token(func):
 
 @gerenciar_token
 def gerar_ou_validar_token(
-    user_id,
-    username,
-    token=None,
-    payload=None
-):
+    user_id: int | str,
+    username: str,
+    token: str | None = None,
+    payload: TokenPayload | None = None,
+) -> dict[str, Any]:
+    """Retorna os dados do usuário junto ao token e seu payload.
+
+    Args:
+        user_id: Identificador do usuário a associar ao token.
+        username: Nome do usuário a associar ao token.
+        token: Token validado ou recém-criado pelo decorador.
+        payload: Claims decodificadas ou recém-criadas do token.
+
+    Returns:
+        Dicionário com user_id, username, token e payload.
+    """
 
     return {
         "user_id": user_id,
@@ -149,7 +193,18 @@ def gerar_ou_validar_token(
         "payload": payload
     }
 
-def validar_token(token: str) -> dict:
+def validar_token(token: str) -> TokenPayload:
+    """Decodifica e valida um token JWT de acesso.
+
+    Args:
+        token: Token JWT recebido do cliente.
+
+    Returns:
+        Claims do token quando a assinatura e a validade são aceitas.
+
+    Raises:
+        HTTPException: Resposta 401 quando o token expirou ou é inválido.
+    """
     try:
         payload = jwt.decode(
             token,
@@ -168,9 +223,27 @@ from functools import wraps
 from time import perf_counter
 
 
-def medir_tempo(func):
+def medir_tempo(func: Callable[P, R]) -> Callable[P, R]:
+    """Decora uma função para registrar sua duração de execução.
+
+    Args:
+        func: Função cuja duração será medida.
+
+    Returns:
+        Função decorada que retorna o resultado original após registrar o tempo.
+    """
+
     @wraps(func)
-    def wrapper(*args, **kwargs):
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        """Executa a função e imprime o tempo decorrido.
+
+        Args:
+            *args: Argumentos posicionais encaminhados à função.
+            **kwargs: Argumentos nomeados encaminhados à função.
+
+        Returns:
+            Resultado produzido pela função decorada.
+        """
         inicio = perf_counter()
         resultado = func(*args, **kwargs)
         fim = perf_counter()

@@ -2,7 +2,7 @@ import gzip
 import math
 import hashlib
 from collections.abc import Iterator, Callable
-from typing import BinaryIO, Optional
+from typing import Any, BinaryIO, Optional
 
 from pymysql.cursors import SSCursor
 
@@ -14,7 +14,11 @@ COMMIT_EVERY_CHUNKS = 8
 
 
 def conectar() -> Database:
-    """Abre a conexão MySQL configurada pelas variáveis DB_* do Compose."""
+    """Cria uma instância de acesso ao banco de dados.
+
+    Returns:
+        Instância Database conectada ao MySQL.
+    """
     return Database()
 
 @medir_tempo
@@ -24,8 +28,24 @@ def salvar_arquivo(
     file_name: Optional[str] = None,
     file_id: Optional[int] = None,
     progress_callback: Optional[Callable[[int, int], None]] = None,
-) -> dict:
-    """Armazena o arquivo em chunks sem carregá-lo inteiro na memória."""
+) -> dict[str, Any]:
+    """Armazena o conteúdo em chunks comprimidos e registra seus metadados.
+
+    Args:
+        file_object: Arquivo binário aberto para leitura e reposicionamento.
+        owner_id: Identificador do usuário proprietário do arquivo.
+        file_name: Nome original do arquivo; usa upload.bin se ausente.
+        file_id: Identificador existente para retomar/substituir um upload.
+        progress_callback: Função opcional chamada com bytes processados e total.
+
+    Returns:
+        Metadados do arquivo armazenado, incluindo id, nome, tamanho, chunks
+        e hash SHA-256.
+
+    Raises:
+        Exception: Propaga falhas de leitura ou persistência após desfazer a
+            transação e atualizar/remover o registro de upload.
+    """
     file_object.seek(0, 2)
     file_size = file_object.tell()
     file_object.seek(0)
@@ -117,8 +137,15 @@ def salvar_arquivo(
         database.close()
 
 
-def buscar_arquivo(file_id: int) -> Optional[dict]:
-    """Busca os metadados de um arquivo finalizado pelo identificador."""
+def buscar_arquivo(file_id: int) -> Optional[dict[str, Any]]:
+    """Busca os metadados de um arquivo pronto para download.
+
+    Args:
+        file_id: Identificador do arquivo no banco de dados.
+
+    Returns:
+        Metadados do arquivo ou None se ele não existir ou não estiver pronto.
+    """
     database = conectar()
     try:
         with database.connection.cursor() as cursor:
@@ -136,7 +163,14 @@ def buscar_arquivo(file_id: int) -> Optional[dict]:
 
 
 def iterar_chunks(file_id: int) -> Iterator[bytes]:
-    """Lê e descomprime um chunk por vez, sem buscar o arquivo inteiro."""
+    """Lê e descomprime sequencialmente os chunks de um arquivo pronto.
+
+    Args:
+        file_id: Identificador do arquivo no banco de dados.
+
+    Yields:
+        Conteúdo binário descomprimido de cada chunk.
+    """
     database = conectar()
     try:
         with database.connection.cursor(SSCursor) as cursor:
@@ -164,6 +198,15 @@ class SendFile:
         file_name: Optional[str] = None,
         file_id: Optional[int] = None,
         progress_callback: Optional[Callable[[int, int], None]] = None,
-    ):
+    ) -> None:
+        """Armazena o arquivo recebido usando a rotina de gravação em chunks.
+
+        Args:
+            file_object: Arquivo binário aberto para leitura e reposicionamento.
+            owner_id: Identificador do usuário proprietário do arquivo.
+            file_name: Nome original do arquivo, se disponível.
+            file_id: Identificador de um registro de upload existente.
+            progress_callback: Callback opcional de progresso (bytes, total).
+        """
         salvar_arquivo(file_object, owner_id, file_name, file_id, progress_callback)
 

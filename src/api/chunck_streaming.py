@@ -8,6 +8,18 @@ from .modulo_chuncks import CHUNK_SIZE
 
 
 def parse_range_header(range_header: str | None, file_size: int) -> tuple[int, int] | None:
+    """Interpreta um cabeçalho HTTP Range de bytes.
+
+    Args:
+        range_header: Valor do cabeçalho Range ou None quando ausente.
+        file_size: Tamanho total do arquivo em bytes.
+
+    Returns:
+        Tupla inclusiva (início, fim) ou None quando não há intervalo solicitado.
+
+    Raises:
+        ValueError: O cabeçalho contém um intervalo inválido ou não suportado.
+    """
     if range_header is None:
         return None
     if file_size <= 0 or not range_header.startswith("bytes=") or "," in range_header:
@@ -35,6 +47,16 @@ def parse_range_header(range_header: str | None, file_size: int) -> tuple[int, i
 
 
 def iterar_intervalo(file_id: int, start: int, end: int) -> Iterator[bytes]:
+    """Produz os bytes solicitados lendo somente os chunks necessários.
+
+    Args:
+        file_id: Identificador do arquivo no banco de dados.
+        start: Posição inicial inclusiva, em bytes.
+        end: Posição final inclusiva, em bytes.
+
+    Yields:
+        Partes descomprimidas do intervalo solicitado.
+    """
     if start < 0 or end < start:
         return
 
